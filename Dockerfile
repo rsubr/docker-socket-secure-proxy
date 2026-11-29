@@ -1,15 +1,27 @@
 # syntax=docker/dockerfile:1
 # Defaults let the legacy (non-BuildKit) builder work; buildx overrides them.
 ARG BUILDPLATFORM=linux/amd64
-FROM --platform=$BUILDPLATFORM golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666 AS build
-ARG TARGETOS
-ARG TARGETARCH
+FROM --platform=$BUILDPLATFORM rust:1.100@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS build
+ARG TARGETARCH=amd64
 WORKDIR /src
-COPY go.mod ./
-RUN go mod download
-COPY . .
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go build -trimpath -ldflags="-s -w" -o /out/docker-socket-secure-proxy ./cmd/docker-socket-secure-proxy
+# Static musl target for the image platform. rust-lld links without a cross C toolchain, so
+# this works both natively and when cross-compiling (e.g. amd64 build host, arm64 image).
+RUN case "${TARGETARCH}" in \
+      amd64) echo x86_64-unknown-linux-musl > /rust-target ;; \
+      arm64) echo aarch64-unknown-linux-musl > /rust-target ;; \
+      *) echo "unsupported TARGETARCH ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+ && rustup target add "$(cat /rust-target)"
+ENV RUSTFLAGS="-C linker=rust-lld -C link-self-contained=yes --remap-path-prefix=/src=/src --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup"
+# Dependency layer: only manifests, so source changes do not re-download and rebuild crates.
+COPY Cargo.toml Cargo.lock ./
+RUN mkdir -p src && echo 'fn main() {}' > src/main.rs && : > src/lib.rs \
+ && cargo build --release --locked --target "$(cat /rust-target)" \
+ && rm -rf src
+COPY src ./src
+RUN touch src/main.rs src/lib.rs \
+ && cargo build --release --locked --target "$(cat /rust-target)" \
+ && install -D "target/$(cat /rust-target)/release/docker-socket-secure-proxy" /out/docker-socket-secure-proxy
 
 # static-debian13 (latest) pinned by digest; dependabot docker ecosystem bumps it
 FROM gcr.io/distroless/static-debian13@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
