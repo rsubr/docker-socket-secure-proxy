@@ -24,8 +24,8 @@ RUN touch src/main.rs src/lib.rs \
  && cargo build --release --locked --target "$(cat /rust-target)" \
  && install -D "target/$(cat /rust-target)/release/docker-socket-secure-proxy" /out/docker-socket-secure-proxy
 
-# static-debian13 (latest) pinned by digest; dependabot docker ecosystem bumps it
-FROM gcr.io/distroless/static-debian13@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
+# static-debian13:latest pinned by digest. The tag is required: Dependabot cannot track a digest-only reference.
+FROM gcr.io/distroless/static-debian13:latest@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
 ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="docker-socket-secure-proxy" \
