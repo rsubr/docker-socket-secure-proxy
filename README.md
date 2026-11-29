@@ -1,8 +1,8 @@
 # docker-socket-secure-proxy
 
 A read-only proxy for the Docker Engine API socket that **redacts environment
-variables and secrets from responses**. Standard library only (Go 1.27.4,
-`encoding/json/jsontext`), a single static binary.
+variables and secrets from responses**. Written in Rust (tokio + hyper), a single static
+musl binary on a distroless base image.
 
 Compared to [tecnativa/docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy)
 (which filters by endpoint but returns container env vars, swarm tokens, etc. verbatim),
@@ -28,8 +28,9 @@ is then overridden if set: `--port` flag, then `PORT`. A port replaces only the 
 listen address and keeps its host, so `LISTEN_ADDR=127.0.0.1:2375 PORT=8080` listens on
 `127.0.0.1:8080`. `--healthcheck` uses the same resolved address, so it follows `PORT` too.
 
-Go version: built and tested with Go 1.27.4. `encoding/json/v2`/`jsontext` work in this
-toolchain without `GOEXPERIMENT`; on older toolchains use `GOEXPERIMENT=jsonv2 make build`.
+Rust version: built and tested with Rust 1.100 (stable). `make build` produces a static
+`x86_64-unknown-linux-musl` (or `aarch64-unknown-linux-musl`) binary; override with `make build TARGET=...`.
+The command line accepts `-x` and `--x`, `--x=value`, and parsing stops at the first non-flag argument.
 
 ### Environment variables
 
@@ -147,18 +148,18 @@ Build locally: `docker build -t docker-socket-secure-proxy .` (BuildKit needed f
 
 ### CI and Docker Hub
 
-`.github/workflows/build-release.yml` is the single workflow. The `test` job (vet, `go test -race`,
-`govulncheck`, static build check) runs on `v*.*.*` tag pushes, manual dispatch (`gh workflow run build-release.yml`)
-and pull requests to main (test only; nothing is built or published for PRs).
-For tags it first checks the tagged commit is an ancestor of `origin/main` ("release tags must
-come from main"). Only if `test` passes, and only for tags or manual runs on main, the `build` matrix builds
-`linux/amd64` (ubuntu-latest) and `linux/arm64` (native `ubuntu-24.04-arm` runner, no QEMU) and
-pushes each by digest; the `merge` job publishes the multi-arch manifest (`X.Y.Z`, `X.Y`,
-`latest` on tags, `edge` on manual runs from main; SBOM and provenance attached). On tags a final `release` job
-creates a GitHub Release with generated notes. Dependabot (`.github/dependabot.yml`) opens
-weekly update PRs for Go modules, GitHub Actions and the Dockerfile base image. Actions and base images
-are pinned by commit SHA / digest. After the manifest is published, `merge` scans it with Trivy (fails on fixable
-HIGH/CRITICAL) and signs it with cosign keyless (GitHub OIDC). Verify:
+`.github/workflows/build-release.yml` is the single workflow. The `test` job (`make vet test`, i.e.
+`cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, plus `cargo audit`) runs on `v*.*.*` tag pushes,
+manual dispatch (`gh workflow run build-release.yml`) and pull requests to main (test only; nothing is built or
+published for PRs). For tags it first checks the tagged commit is an ancestor of `origin/main` ("release tags must
+come from main"). Only if `test` passes, and only for tags or manual runs on main, the `publish` job builds
+`linux/amd64` and `linux/arm64` in one BuildKit run (the Dockerfile cross-compiles with rust-lld, so no QEMU or
+arm64 runner is needed) and pushes the multi-arch image untagged by digest (SBOM and provenance attached). It then
+scans both platforms with Trivy (fails on fixable HIGH/CRITICAL), signs the digest with cosign keyless (GitHub OIDC),
+and only then adds the tags (`X.Y.Z`, `X.Y`, `latest` on tags, `edge` on manual runs from main). On tags a final
+`release` job creates a GitHub Release with generated notes. Dependabot (`.github/dependabot.yml`) opens
+weekly update PRs for Cargo crates, GitHub Actions and the Dockerfile base image. Actions and base images
+are pinned by commit SHA / digest. Verify a signature:
 
 ```sh
 cosign verify IMAGE@sha256:... \
@@ -185,7 +186,7 @@ cosign verify IMAGE@sha256:... \
 5. Trigger a release: `git tag v0.1.0 && git push origin v0.1.0`, or run the workflow manually
    (Actions, Build and Release, Run workflow, or `gh workflow run build-release.yml`). A manual run
    on main publishes the `edge` tag; pushing to main triggers nothing.
-6. Verify: the Actions run shows `test`, both `build` jobs, `merge` and (for tags) `github release` green; then
+6. Verify: the Actions run shows `test`, `publish` and (for tags) `github release` green; then
    `docker buildx imagetools inspect rsubr/docker-socket-secure-proxy:0.1.0` lists
    `linux/amd64` and `linux/arm64`, and `docker run --rm rsubr/docker-socket-secure-proxy:0.1.0 --help`
    starts the image.
@@ -222,7 +223,8 @@ networks: { proxy: { internal: true } }
 ## Development
 
 ```sh
-make test      # unit tests (race)
+make test      # cargo test (unit + integration tests)
+make vet       # cargo fmt --check and cargo clippy -D warnings
 make e2e       # needs local docker; runs scripts/e2e.sh (proxy on :19376; override with `PORT=`)
 ```
 

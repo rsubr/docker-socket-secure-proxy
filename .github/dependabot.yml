@@ -1,13 +1,13 @@
 version: 2
 updates:
-  - package-ecosystem: gomod
+  - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
       day: monday
-    labels: [dependencies, go]
+    labels: [dependencies, rust]
     groups:
-      go-dependencies:
+      rust-dependencies:
         patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
