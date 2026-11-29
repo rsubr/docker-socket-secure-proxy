@@ -2,12 +2,13 @@
 # Defaults let the legacy (non-BuildKit) builder work; buildx overrides them.
 ARG BUILDPLATFORM=linux/amd64
 FROM --platform=$BUILDPLATFORM rust:1.100@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS build
-ARG TARGETARCH=amd64
+# No default: a default here makes BuildKit ignore the real platform value (arm64 got x86-64).
+ARG TARGETARCH
 WORKDIR /src
 # Static musl target for the image platform. rust-lld links without a cross C toolchain, so
 # this works both natively and when cross-compiling (e.g. amd64 build host, arm64 image).
 RUN case "${TARGETARCH}" in \
-      amd64) echo x86_64-unknown-linux-musl > /rust-target ;; \
+      amd64|"") echo x86_64-unknown-linux-musl > /rust-target ;; \
       arm64) echo aarch64-unknown-linux-musl > /rust-target ;; \
       *) echo "unsupported TARGETARCH ${TARGETARCH}" >&2; exit 1 ;; \
     esac \

@@ -99,6 +99,23 @@ jobs:
           TRIVY_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           TRIVY_PASSWORD: ${{ secrets.DOCKERHUB_TOKEN }}
           TRIVY_PLATFORM: linux/arm64
+      - name: Guard, each platform must carry its own binary
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          for a in amd64:x86-64 arm64:aarch64; do
+            p=${a%%:*}; want=${a##*:}
+            cid=$(docker create --platform "linux/$p" "${IMAGE}@${IMAGE_DIGEST}")
+            docker cp "$cid:/docker-socket-secure-proxy" "/tmp/bin-$p"
+            docker rm "$cid" >/dev/null
+            desc=$(file -b "/tmp/bin-$p")
+            echo "$p: $desc"
+            grep -q "$want" <<< "$desc" || { echo "::error::$p binary is not $want"; exit 1; }
+          done
+          if [ "$(sha256sum < /tmp/bin-amd64)" = "$(sha256sum < /tmp/bin-arm64)" ]; then
+            echo "::error::amd64 and arm64 binaries are identical"; exit 1
+          fi
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign image (cosign keyless, by digest)
         env:
