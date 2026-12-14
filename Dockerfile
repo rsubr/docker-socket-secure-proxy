@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Defaults let the legacy (non-BuildKit) builder work; buildx overrides them.
 ARG BUILDPLATFORM=linux/amd64
-FROM --platform=$BUILDPLATFORM rust:1.100@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS build
+FROM --platform=$BUILDPLATFORM rust:1.100@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS build
 # No default: a default here makes BuildKit ignore the real platform value (arm64 got x86-64).
 ARG TARGETARCH
 WORKDIR /src
